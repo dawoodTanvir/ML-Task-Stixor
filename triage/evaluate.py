@@ -3,12 +3,13 @@
 Run:  python triage/evaluate.py
 """
 import json
+import os
 
 import numpy as np
 import pandas as pd
 from sklearn.metrics import f1_score
 
-OUT_PATH = "outputs/triage.jsonl"
+OUT_PATH = os.environ.get("TRIAGE_OUT", "outputs/triage.jsonl")  # set to keep repeat runs apart
 LABELS_PATH = "triage/labels.csv"
 INJECTION_PATH = "triage/injection_cases.jsonl"
 # Groq price for openai/gpt-oss-120b, USD per 1M tokens: https://groq.com/pricing

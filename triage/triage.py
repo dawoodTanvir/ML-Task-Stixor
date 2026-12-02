@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 SAMPLE_PATH = "data/complaints_sample.csv"
 INJECTION_PATH = "triage/injection_cases.jsonl"
-OUT_PATH = "outputs/triage.jsonl"
+OUT_PATH = os.environ.get("TRIAGE_OUT", "outputs/triage.jsonl")  # set to keep repeat runs apart
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 60
 MAX_CHARS = 4000   # longest narratives are ~7.5k chars; the first 4k carry the ask and keep tokens down
 MAX_RETRIES = 2    # extra attempts after a schema failure, each one told what was wrong

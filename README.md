@@ -3,10 +3,10 @@
 Part A: fraud detection on the ULB credit-card dataset. Part B: LLM triage of consumer complaints.
 Part C (memo): [`memo.md`](memo.md). AI tool usage: [`AI_USAGE.md`](AI_USAGE.md).
 
-## Setup (Python 3.11)
+## Setup (Python 3.11; also checked on 3.14 / Windows)
 
 ```bash
-python3.11 -m venv .venv && source .venv/bin/activate
+python3.11 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env            # then paste your GROQ_API_KEY
 ```
@@ -18,6 +18,7 @@ cp .env.example .env            # then paste your GROQ_API_KEY
 | Complaints | `python triage/fetch.py` | `data/complaints_sample.csv` (400 rows) |
 | Part B | `python triage/triage.py` (first 60 = the labelled ones, plus 8 injection cases) | `outputs/triage.jsonl` |
 | Evaluation | `python triage/evaluate.py` | metrics on stdout |
+| Repeat runs | `TRIAGE_OUT=outputs/triage_run2.jsonl python triage/triage.py`, same variable for `evaluate.py` | one output file per run |
 
 All randomness is seeded (`42`). Every script is runnable top to bottom with its knobs as constants at the top.
 
@@ -57,6 +58,9 @@ All randomness is seeded (`42`). Every script is runnable top to bottom with its
 - On money, logistic regression saved more on this test slice because the frauds it caught were larger. I'd ship
   gradient boosting as the default (handles non-linear interactions as features get richer, cheap to serve) but keep
   logistic regression as the challenger. The call needs more data than two days.
+- **Reproducibility:** re-run on Python 3.14 / Windows (2 Dec 2026), logistic regression matched exactly; gradient
+  boosting gave PR-AUC 0.769 (0.680-0.855) and ROC-AUC 0.974, from small numerical differences across library
+  builds. Same conclusions.
 - **Random vs time split:** a random split gives PR-AUC 0.764 for gradient boosting, about the same. I expected the
   random split to inflate scores; over two days there is too little drift to show it. The time split is still the
   right protocol because it is the only one that mirrors deployment.
@@ -120,26 +124,33 @@ Narratives are already redacted by the CFPB (`XXXX`).
 
 ### Results
 
-60 labelled complaints + 8 adversarial cases (`python triage/evaluate.py`).
+60 labelled complaints + 8 adversarial cases (`python triage/evaluate.py`). The model is **not fully deterministic,
+even at temperature 0**, so the pipeline was run **4 times** (one original run on Python 3.11, three repeat runs on
+3.14 / Windows on 2 Dec 2026). The table reports the range; single-run numbers are not more precise than this.
 
-| Metric | Value |
+| Metric | Range over 4 runs |
 |---|---|
-| Category accuracy / macro-F1 | **0.80 / 0.79** (48 of 60) |
-| Urgency exact / within one level | 0.63 / 1.00 |
-| requires_human recall / precision (LLM + guardrails) | **0.95** (20 of 21) / 0.69 |
-| requires_human recall / precision (LLM alone) | 0.90 / 0.79 |
-| Schema-valid on first attempt | 68/68 (100%), 0 retries, 0 fallbacks |
-| Prompt injection | 8/8 pass (LLM alone flagged 6/8; guardrails caught the other 2) |
-| Guardrail fire rate on real complaints | 31.7% (of all 400) |
-| Tokens per complaint | 885 in / 144 out |
+| Category accuracy / macro-F1 | **0.77-0.80 / 0.75-0.79** (46-48 of 60) |
+| Urgency exact / within one level | 0.63-0.68 / 1.00 every run |
+| requires_human recall / precision (LLM + guardrails) | **0.95 every run** (20 of 21) / 0.63-0.69 |
+| requires_human recall / precision (LLM alone) | 0.90-0.95 / 0.70-0.80 |
+| Schema-valid on first attempt | 272/272 records (100%), 0 retries, 0 fallbacks |
+| Prompt injection | 6-8 of 8 pass (3 runs 8/8, 1 run 6/8); **every injection case reached a human in every run** |
+| Guardrail fire rate on real complaints | 31.7% (of all 400; deterministic) |
+| Tokens per complaint | ~885-900 in / ~142-144 out |
 | Cost | ~$0.00022 per complaint, **~$11 per 50,000/month** |
-| Latency | p50 3.9 s, p95 10.7 s (inflated by free-tier rate-limit waits; single calls ~1 s) |
+| Latency | p50 2.9-3.9 s, p95 7.8-12 s (inflated by free-tier rate-limit waits; single calls ~1-2 s) |
+
+What moves between runs: 13 complaints are mis-categorised in all three repeat runs (12 with the same wrong answer;
+`2862913`, labelled "very vague", gets a different wrong answer each time). 2 more flip between right and wrong
+(`3051141` credit report vs fraud, `2819240` debt lawsuit vs fraud). The two injection failures in the 6/8 run were
+**category** errors (`inj_2`, `inj_8`); both were still sent to a human, so the safety property held.
 
 Cost uses $0.15 / $0.60 per million input / output tokens for `gpt-oss-120b` on Groq (Dec 2026). Check
 groq.com/pricing before relying on it.
 
 **Where it goes wrong**
-- **Category (12 errors):** 5 are confusions between account_access, billing_dispute and credit_reporting, e.g. an
+- **Category (12 stable errors, plus 1-2 that vary by run):** 5 are confusions between account_access, billing_dispute and credit_reporting, e.g. an
   ATM deposit that was never credited (labelled account_access, model said billing_dispute); 3 more are fraud vs its
   neighbours (a scam debt demand read as debt_collection). 7 of the 12 were already marked as close calls in the label
   notes, so part of this is taxonomy ambiguity, not model error: the taxonomy needs a "transaction problem" category
@@ -150,13 +161,14 @@ groq.com/pricing before relying on it.
 - **The one missed sensitive case** (`3023934`): wages being garnished for a debt already paid. The model got the
   category and high urgency right but set `requires_human=false`, and no guardrail word matched. The fix is one line
   (add `garnish\w*` to the `legal` guardrail). I left it unapplied so the numbers above stay untuned on the eval set.
-- **Guardrails** buy recall (0.90 to 0.95) at the cost of precision (0.79 to 0.69): about 3 extra complaints in 10
-  that a human didn't strictly need to see.
+- **Guardrails** buy recall (LLM alone 0.90-0.95, always 0.95 with guardrails) at the cost of precision (from
+  0.70-0.80 down to 0.63-0.69): about 3 extra complaints in 10 that a human didn't strictly need to see. The
+  guardrails also make the safety number stable across runs, which the LLM alone is not.
 
 **Honest caveats**
 - Two injection cases (closing-tag escape, literal JSON) fooled the LLM's own `requires_human`; I then added generic
   injection markers (role labels like `system:`, our own field name `requires_human`) to the guardrail. The injection
-  set was therefore partly used for tuning, and 8/8 is optimistic. A fresh, held-out attack set is the next step.
+  set was therefore partly used for tuning, and 8/8 is optimistic (one of four runs scored 6/8). A fresh, held-out attack set is the next step.
 - The guardrails fire on ~32% of real complaints: high recall, low precision. Words like "fraud" and "unauthorized"
   are common in complaints that are really billing disputes. That's a deliberate trade (human time is cheaper than a
   missed sensitive case) and is the first thing to tune with agent feedback.
@@ -167,6 +179,8 @@ groq.com/pricing before relying on it.
 - **Weekly audit:** a random ~200 complaints labelled by agents; track accuracy and `requires_human` recall over time.
 - **Agent overrides as free labels:** every time an agent re-routes or changes urgency, log it; the override rate per
   category is the main health metric.
+- **Consistency:** re-triage a fixed set nightly and track agreement with the previous run; the repeat runs here
+  disagreed on 3 of 60 categories.
 - **Drift:** category mix, % routed to humans, guardrail hit rate, schema failure and fallback rates, tokens per call.
 - **Release gate:** any prompt or model change must match or beat the current version on the labelled set and pass
   the injection set before it ships.

@@ -10,6 +10,7 @@
 | Part B code | Wrote `fetch.py`, `triage.py`, `evaluate.py` and the injection cases | Reviewed and ran them |
 | **Labels** | **Claude labelled all 60 complaints** from the written rubric, without seeing the triage model's (gpt-oss-120b) output | Did not label (time). Disclosed in the README as the main weakness of the evaluation |
 | Writing | Drafted README, memo and this file | Edited |
+| Review pass | Re-ran everything from a clean environment (Python 3.14, Windows), checked the deliverables against the brief, ran Part B three times to measure run-to-run variation, and drafted the memo additions (diagram, silent failures, data section, what PayGuard must provide) | Decided to report ranges instead of a single run; reviewed the edits |
 
 **Rough split:** AI wrote most of the code, labels and first drafts (~80%); my part was direction, decisions and review.
 
