@@ -160,14 +160,3 @@ groq.com/pricing before relying on it.
   missed sensitive case).
 - 60 labels from a single LLM labeller: no inter-annotator agreement and no human check, and with n=60 one complaint
   moves accuracy by ~1.7 points.
-
----
-
-## What I cut, and why
-- Hyper-parameter tuning, SMOTE, deep learning: no tuning was asked for, and with 74 test frauds the differences
-  wouldn't be measurable.
-- An API/service layer: scripts are easier to review and change.
-- LLM-as-judge for summaries: a manual spot check is more trustworthy at this size.
-- Multiple LLM providers / model comparison: one open-weight model, chosen because it can be self-hosted (see memo).
-- Running all 400 complaints through the LLM: the free tier allows 8k tokens/min; the 60 labelled + 8 adversarial
-  cases are what the evaluation needs. `python triage/triage.py 400` runs the rest.
